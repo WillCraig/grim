@@ -9,8 +9,9 @@
 #   device    aarch64-apple-ios slice + Grim.app for devices.
 #   all       both slices in one RuneView.xcframework, then both apps.
 #   --release build cargo and Xcode in Release (debug otherwise). Use it for a device.
-#   --run     after a simulator build, install and launch Grim on a booted iPad Simulator
-#             (the first booted one, or --simulator UDID).
+#   --run     after a simulator build, install and launch Grim on the standard
+#             Will Standard iPad Air 4 Simulator (UDID 91222C43-89A8-4715-BF0E-808724E5EFD5),
+#             booting it if needed; override with --simulator UDID (or GRIM_SIM).
 #   --install after a device build, sign Grim.app with the Apple Development team (automatic
 #             signing, allowProvisioningUpdates), install it on the paired iPad over the local
 #             network (devicectl) and launch it (the first paired iPad, or --device-id UDID).
@@ -176,9 +177,25 @@ fi
 if ((run)); then
   [[ -d "$here/build/sim/Build/Products/$xcode_config-iphonesimulator/Grim.app" ]] || die "--run needs a simulator build"
   if [[ -z "$udid" ]]; then
-    udid="$(xcrun simctl list devices booted | awk -F '[()]' '/iPad/ && /Booted/ {print $2; exit}')"
+    udid="91222C43-89A8-4715-BF0E-808724E5EFD5"
   fi
-  [[ -n "$udid" ]] || die "no booted iPad Simulator; boot one (open -a Simulator) or pass --simulator UDID"
+  state="$(xcrun simctl list devices -j | python3 -c '
+import json, sys
+want = sys.argv[1]
+data = json.load(sys.stdin).get("devices", {})
+for rt, ds in data.items():
+    if "iOS" not in rt:
+        continue
+    for d in ds:
+        if d.get("udid") == want and d.get("isAvailable", True):
+            print(d.get("state", ""))
+            sys.exit(0)
+' "$udid")" || die "standard iPad Simulator Will Standard iPad Air 4 ($udid) is not available; pass --simulator UDID to override"
+  [[ -n "$state" ]] || die "simulator $udid is not available"
+  if [[ "$state" != "Booted" ]]; then
+    xcrun simctl boot "$udid" 2>/dev/null || true
+    xcrun simctl bootstatus "$udid" -b >/dev/null
+  fi
   xcrun simctl terminate "$udid" "$bundle_id" >/dev/null 2>&1 || true
   xcrun simctl install "$udid" "$here/build/sim/Build/Products/$xcode_config-iphonesimulator/Grim.app"
   echo "==> launched on $udid"
